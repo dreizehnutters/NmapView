@@ -20,3 +20,6 @@ jobs:
 
       - name: Validate XSL tooling
         run: bash tools/validate_xsl_tooling.sh
+
+      - name: Run JS and XSLT integration tests
+        run: node --test tools/test_nmapview.mjs

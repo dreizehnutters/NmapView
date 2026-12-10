@@ -8,23 +8,23 @@
 
 **Stop staring at raw data. Get instant, interactive insights.**
 
-NmapView transforms flat Nmap XML into a **single, portable, interactive HTML dashboard** for analysis and triage.
+NmapView transforms flat Nmap XML into a **single, self-contained, offline HTML dashboard** for analysis and triage — with **zero external runtime dependencies** and zero CDN requests.
 
 
-> No backend, no database, and no reporting pipeline required. Open it locally and review hosts, open services, service variants & visualizations in one file. Share it, export from it, or archive it.
+> No backend, no database, and no internet connection required. Open the generated file locally (even in air-gapped environments) to review hosts, open services, service variants, and interactive SVG visualizations. Share it, export from it, or archive it.
 
 
 <p align="center">
-  <a href="https://möbius.band/report.html">
+  <a href="https://nmapview.github.io/">
     <img src="./.github/assets/sample.gif" alt="Report Screenshot"/>
   </a>
 </p>
 
 <p align="center">
+  <a target="_blank" href="https://nmapview.github.io/">&gt; Website &lt;</a>
+  &nbsp;·&nbsp;
   <a target="_blank" href="https://möbius.band/report.html">&gt; Open Demo Report &lt;</a>
-</p>
-
-<p align="center">
+  &nbsp;·&nbsp;
   <a target="_blank" href="https://möbius.band/blog/nmapview/">&gt; Blog Post &lt;</a>
 </p>
 
@@ -38,6 +38,10 @@ curl -fsSL -o NmapView.xsl https://github.com/dreizehnutters/NmapView/releases/l
 
 # 2. Transform your scan
 xsltproc -o report.html NmapView.xsl scan.xml
+
+# Optional (for large scans): gzip-compress the embedded JSON payload (~80-90% smaller;
+# decompressed natively in the browser via DecompressionStream)
+python3 tools/compress_report.py report.html
 ```
 
 Open the generated HTML file in your browser.
@@ -60,35 +64,40 @@ As an alternative to `xsltproc`, you can transform Nmap XML files directly in yo
 
 ## Core Features
 
-- Single-file interactive HTML output
-- Searchable, sortable tables
-- Export to CSV, Excel, and JSON
-- Global keyword highlighting
-- Portable output you can share or archive
+- **100% self-contained & air-gapped**: zero external JS/CSS/CDN dependencies — layout, interactive table engine, exporters, and SVG charts are bundled inline (~100 KB gzipped)
+- Dynamic report tab titles derived from scan targets, plus deferred row rendering (`deferRender`) and optional gzip payload compression (`DecompressionStream`) for fast handling of large scans
+- Searchable, multi-column sortable tables with keyboard search (`/`), column visibility toggles, sticky headers, density switcher, and single-line TSV manual row copy
+- Built-in offline exporters: quoted comma-delimited CSV (UTF-8 BOM), native Excel (`.xlsx`), JSON, Markdown tables, and cascading quick-copy actions (`IPs`, `Hostnames`, `Ports`, `CPEs`, and `Targets`: `IP:Port`, hostname-preferring `Host:Port`, `URLs (IP)`, and SNI-aware `URLs`) with full IPv6 support
+- Global keyword and regex highlighting across tables and script output
+- Full `<hostscript>` integration (e.g., SMB scripts) across `Details`, `Services`, and `Inventory`
+- Dual-stack address preservation, duplicate `<host>` merging, multi-CPE lookup links, and TLS certificate / SMB (`SMBv1`, `No SMB signing`) finding badges
+- Built-in **NmapView Settings** dialog: Dark Mode, optional localStorage **Analyst Triage Mode** (status badges, notes, JSON/Markdown export), toggleable Down Hosts (hidden by default for large scans), optional UDP `open|filtered` inclusion, live `service/@conf` reliability threshold, and Expand/Collapse all
+- Print-ready stylesheet and built-in 2× Retina PNG chart exports
 
 ## Report Sections
 
-- **Host Overview**: Triage hosts by IP, hostname, vendor, OS guess, open TCP/UDP port counts or service rarity.
-- **Host Scope**: Keep or exclude visible hosts and recalculate downstream tables, exports, and plots against only that selected subset.
-- **Open Services**: Review exposed services across hosts with versions, extra info, CPEs lookup links via [CVEHunter](https://cve.pentestfactory.de/), and Vulners-linked context.
-- **Service Summary**: Group service and NSE output by service, port, product, and version so repeated software, web stacks, and unusual variants stand out across hosts.
-- **Host Details**: Drill into each host scanned ports and corresponding complete script output
+- **Summary**: Executive KPI cards (open ports, unique services, rare services, subnet entropy), host availability bar, global keyword highlighter, density switcher, and collapsible scan command.
+- **Hosts**: Triage hosts by IP, hostname, MAC/vendor, OS estimate, open TCP/UDP port counts, uptime, hop distance, and relative service rarity — plus **Host Scope** controls to recalculate downstream tables, exports, and plots for a chosen subset of hosts.
+- **Services**: Review exposed endpoints across hosts with versions, extra info, structured script/HTTP/Vulners details, and CPE lookup links via [CVEHunter](https://cve.pentestfactory.de/).
+- **Inventory**: Group services, product/version variants, HTTP stacks, and NSE output across hosts so repeated software baselines and unusual deployments stand out immediately.
+- **Details**: Drill into each up host's complete port table, CPEs, OS detection matches, port scripts, and host-level scripts.
 
 ## Visualizations
 
-- **Open Ports Per Host**: Compare exposure across systems at a glance.
-- **Operating System Distribution**: See which OS families dominate the environment and where platform diversity or concentration stands out.
-- **Service Distribution Across Hosts**: See which services are most widespread and which appear on only a few hosts.
-- **Host-Service Relationships**: See which services are shared across hosts and which are isolated.
-- **Host-Port Matrix**: See which ports appear on which hosts and spot unusual exposure patterns.
-- **Service-Port Heatmap**: Confirm expected port usage and spot unusual service-to-port combinations.
+All charts render natively as interactive inline SVGs (with theme-aware Dark Mode and 2× PNG export):
+
+- **Open Ports Per Host**: Horizontally scrollable vertical bar chart showing open TCP/UDP port counts per host with service rarity overlay and interactive series toggles (capped to top 250 hosts by exposure on very large scans).
+- **Operating System Distribution**: Squarified treemap of detected operating system families and versions with click-to-drill-down.
+- **Service Distribution Across Hosts**: Direct-labeled horizontal stacked bar showing relative service shares, with optional `Other` grouping for minor services and shared gradient shading for equal-share tiers.
+- **Host-Service Relationships**: Bipartite Sankey mapping hosts to their detected services with connection highlighting on hover (automatically omitted on large scopes and restored when narrowed via **Host Scope**).
+- **Host-Port Matrix**: Uncapped sparse square-tile matrix mapping open ports across all hosts in scope, with optional 95th-percentile uncommon port highlighting.
+- **Service-Port Heatmap**: Sparse square-tile heatmap showing service frequency by port number.
 
 
 ## Requirements
 
 - `xsltproc` to transform XML into HTML
-
-No Python, Node, or backend required.
+- Any modern browser to view the report (100% offline — zero internet access, CDN requests, Python, Node, or backend required)
 
 ## Typical Use Cases
 
@@ -104,13 +113,16 @@ No Python, Node, or backend required.
 
 PRs are welcome.
 
-- `xsl/`: split XSL source
-- `tools/`: build helper, checks, and local XML fixtures
+- `xsl/`: thin XSLT 1.0 XML-to-JSON bridge (`main.xsl`, `data.xsl`, `layout.xsl`) and modular frontend assets (`xsl/assets/`)
+- `tools/`: standalone stylesheet builder (`build_xsl.py`), optional report payload compressor (`compress_report.py`), hygiene/XSL validation scripts, Node unit/integration tests (`test_nmapview.mjs`), and XML fixtures
 
-Build the standalone stylesheet with:
+Build and verify the standalone stylesheet with:
 
 ```bash
-python3 tools/build_xsl.py
+python3 tools/build_xsl.py xsl/main.xsl dist/NmapView.xsl
+bash tools/validate_repo_rules.sh
+bash tools/validate_xsl_tooling.sh
+node --test tools/test_nmapview.mjs
 ```
 
 ## Feedback

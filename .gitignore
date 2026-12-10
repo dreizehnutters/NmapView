@@ -1,0 +1,14 @@
+# Build output and local test reports
+dist/
+output.html
+report_data.html
+*.local.html
+
+# Local scratch / test scan fixtures (keep only the official repo fixture tracked)
+tools/fixtures/*.xml
+!tools/fixtures/nmap-scan.xml
+
+# OS & Python artifacts
+.DS_Store
+__pycache__/
+*.pyc
