@@ -1219,3 +1219,37 @@ test("Security hardening: CSV formula neutralization, endpoint validation, proto
   const md = ui.formatMarkdownTable(["Banner"], [['<script>alert(1)</script> | pipe']]);
   assert.ok(md.includes("&lt;script&gt;alert(1)&lt;/script&gt; \\| pipe"), "Expected HTML tags and pipes escaped in Markdown");
 });
+
+test("getTlsSearchTerms indexes high-recall ssl/tls/starttls search terms without tagging plain services", () => {
+  const { utils } = loadNmapViewCore();
+  const terms = opts => Array.from(utils.getTlsSearchTerms(opts));
+
+  assert.deepEqual(terms({ isTls: true, serviceName: "ssl/http" }), ["ssl", "tls"]);
+  assert.deepEqual(terms({ tunnel: "ssl", serviceName: "http" }), ["ssl", "tls"]);
+  assert.deepEqual(terms({ serviceName: "https" }), ["ssl", "tls"]);
+  assert.deepEqual(terms({ serviceName: "imaps" }), ["ssl", "tls"]);
+  assert.deepEqual(terms({ serviceName: "ms-wbt-server" }), ["ssl", "tls"]);
+  assert.deepEqual(
+    terms({
+      serviceName: "smtp",
+      scripts: [{ id: "smtp-commands", output: "PIPELINING\nSTARTTLS\n8BITMIME" }]
+    }),
+    ["ssl", "tls", "starttls"]
+  );
+  assert.deepEqual(
+    terms({
+      serviceName: "http",
+      scripts: [{ id: "ssl-enum-ciphers", output: "TLSv1.2: ciphers..." }]
+    }),
+    ["ssl", "tls"]
+  );
+  assert.deepEqual(
+    terms({
+      serviceName: "http",
+      scripts: [{ id: "ssl-enum-ciphers", output: "ERROR: Script execution failed" }]
+    }),
+    []
+  );
+  assert.deepEqual(terms({ serviceName: "http" }), []);
+  assert.deepEqual(terms({ serviceName: "ssh", extrainfo: "protocol 2.0" }), []);
+});

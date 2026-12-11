@@ -680,6 +680,74 @@
     return JSON.parse(text);
   }
 
+  const TLS_SERVICE_NAME_SET = new Set([
+    "ssl", "tls", "https", "https-alt", "https-proxy",
+    "imaps", "pop3s", "smtps", "ldaps", "ftps", "ftps-data",
+    "telnets", "ircs", "nntps", "sips", "sip-tls", "ms-wbt-server",
+    "wbem-https", "radsec", "syslog-tls"
+  ]);
+  const TLS_SCRIPT_ID_REGEX = /^(?:ssl(?:v[23])?[-_]|tls[-_])|starttls/i;
+  const TLS_TEXT_SIGNAL_REGEX = /\b(?:starttls|tlsv1(?:\.[0-3])?|sslv[23])\b/i;
+  const TLS_EXTRAINFO_REGEX = /\b(?:ssl|tls|starttls)\b/i;
+
+  function getTlsSearchTerms(options = {}) {
+    const {
+      isTls = false,
+      tunnel = "",
+      serviceName = "",
+      rawName = "",
+      extrainfo = "",
+      scripts = []
+    } = options || {};
+
+    const normTunnel = String(tunnel || "").trim().toLowerCase();
+    const normService = String(serviceName || "").trim().toLowerCase();
+    const normRaw = String(rawName || "").trim().toLowerCase();
+    const normExtra = String(extrainfo || "").trim();
+
+    let hasTls = Boolean(isTls) ||
+      normTunnel === "ssl" ||
+      normTunnel === "tls" ||
+      normService.startsWith("ssl/") ||
+      normService.startsWith("tls/") ||
+      normRaw.startsWith("ssl/") ||
+      normRaw.startsWith("tls/") ||
+      TLS_SERVICE_NAME_SET.has(normService) ||
+      TLS_SERVICE_NAME_SET.has(normRaw) ||
+      TLS_EXTRAINFO_REGEX.test(normExtra);
+
+    let hasStartTls = /\bstarttls\b/i.test(normExtra);
+
+    if (Array.isArray(scripts)) {
+      for (const script of scripts) {
+        if (!script) {
+          continue;
+        }
+        const id = String(script.id || "").trim();
+        const output = String(script.output || "");
+        const hasValidOutput = output.trim() !== "" && !output.includes("ERROR: ");
+        const hasCert = Boolean(script.cert);
+        if (!hasValidOutput && !hasCert) {
+          continue;
+        }
+        if (TLS_SCRIPT_ID_REGEX.test(id)) {
+          hasTls = true;
+        }
+        if (/starttls/i.test(id) || /\bstarttls\b/i.test(output)) {
+          hasTls = true;
+          hasStartTls = true;
+        } else if (!hasTls && hasValidOutput && TLS_TEXT_SIGNAL_REGEX.test(output)) {
+          hasTls = true;
+        }
+      }
+    }
+
+    if (!hasTls) {
+      return [];
+    }
+    return hasStartTls ? ["ssl", "tls", "starttls"] : ["ssl", "tls"];
+  }
+
   NmapView.utils = {
     compareNatural,
     comparePortLabels,
@@ -706,6 +774,7 @@
     parseCertificateTimestamp,
     evaluateCertificateStatus,
     evaluateSmbScriptFindings,
+    getTlsSearchTerms,
     clearEl,
     el,
     createEndpointLink,

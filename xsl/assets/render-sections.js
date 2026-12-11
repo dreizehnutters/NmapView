@@ -711,6 +711,14 @@
       detailSearchTerms.push(s.id, s.output);
       utils.evaluateSmbScriptFindings(s.id, s.output).forEach(f => detailSearchTerms.push(f.text));
     });
+    utils.getTlsSearchTerms({
+      isTls: port.service.isTls,
+      tunnel: port.service.tunnel,
+      serviceName: port.service.displayName,
+      rawName: port.service.rawName,
+      extrainfo: port.service.extrainfo,
+      scripts: port.detailScripts
+    }).forEach(term => detailSearchTerms.push(term));
 
     const detailSearch = detailSearchTerms.map(utils.normalizeSearchValue).filter(Boolean).join(" ");
     const detailCount = httpDetails.length + vulnersRecords.length + port.detailScripts.length;
@@ -1173,6 +1181,12 @@
       if (normGroup) nestedTerms.add(normGroup);
 
       variant.hosts.forEach(hostRec => {
+        const hostTlsTerms = utils.getTlsSearchTerms({
+          isTls: serviceRecord.isTls,
+          serviceName: serviceRecord.name,
+          extrainfo: hostRec.extraInfoRecords.map(r => r.value).join(" "),
+          scripts: hostRec.scripts
+        });
         [
           hostRec.displayLabel,
           hostRec.address,
@@ -1180,12 +1194,19 @@
           ...hostRec.ports,
           ...hostRec.extraInfoRecords.map(r => r.value),
           ...hostRec.httpDetails.flatMap(h => [h.title, h.server, h.location, h.stack, h.poweredBy]),
-          ...hostRec.scripts.flatMap(s => [s.id, ...utils.evaluateSmbScriptFindings(s.id, s.output).map(f => f.text)])
+          ...hostRec.scripts.flatMap(s => [s.id, ...utils.evaluateSmbScriptFindings(s.id, s.output).map(f => f.text)]),
+          ...hostTlsTerms
         ].map(utils.normalizeSearchValue).filter(Boolean).forEach(term => nestedTerms.add(term));
       });
     });
 
-    const searchTerms = new Set([utils.normalizeSearchValue(serviceRecord.name)].filter(Boolean));
+    const searchTerms = new Set([
+      utils.normalizeSearchValue(serviceRecord.name),
+      ...utils.getTlsSearchTerms({
+        isTls: serviceRecord.isTls,
+        serviceName: serviceRecord.name
+      })
+    ].filter(Boolean));
     nestedTerms.forEach(term => searchTerms.add(term));
 
     const hostCountText = `${serviceRecord.hostCount} Host${serviceRecord.hostCount === 1 ? "" : "s"}`;
