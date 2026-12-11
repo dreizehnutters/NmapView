@@ -1,10 +1,16 @@
-# NmapView – Nmap XML Report Viewer
+<p align="center">
+  <a href="https://nmapview.github.io/">
+    <img src="./.github/assets/banner.gif" alt="NmapView — Nmap XML to Interactive Offline HTML Report" width="960"/>
+  </a>
+</p>
 
-[![Latest Release](https://img.shields.io/github/v/release/dreizehnutters/NmapView?label=latest%20release)](https://github.com/dreizehnutters/NmapView/releases/latest/download/NmapView.xsl)
-[![CI](https://img.shields.io/github/actions/workflow/status/dreizehnutters/NmapView/report-html-regression.yml?label=ci)](https://github.com/dreizehnutters/NmapView/actions/workflows/report-html-regression.yml)
-[![Demo Report](https://img.shields.io/badge/demo-live%20report-1f6feb)](https://möbius.band/report.html)
-[![Download Standalone XSL](https://img.shields.io/badge/download-standalone%20XSL-0d6efd)](https://github.com/dreizehnutters/NmapView/releases/latest/download/NmapView.xsl)
-[![Stats](https://img.shields.io/github/downloads/dreizehnutters/nmapview/total.svg)](https://github.com/dreizehnutters/NmapView/releases/)
+<p align="center">
+  <a href="https://github.com/dreizehnutters/NmapView/releases/latest/download/NmapView.xsl"><img src="https://img.shields.io/github/v/release/dreizehnutters/NmapView?label=latest%20release" alt="Latest Release"/></a>
+  <a href="https://github.com/dreizehnutters/NmapView/actions/workflows/report-html-regression.yml"><img src="https://img.shields.io/github/actions/workflow/status/dreizehnutters/NmapView/report-html-regression.yml?label=ci" alt="CI"/></a>
+  <a href="https://möbius.band/report.html"><img src="https://img.shields.io/badge/demo-live%20report-1f6feb" alt="Demo Report"/></a>
+  <a href="https://github.com/dreizehnutters/NmapView/releases/latest/download/NmapView.xsl"><img src="https://img.shields.io/badge/download-standalone%20XSL-0d6efd" alt="Download Standalone XSL"/></a>
+  <a href="https://github.com/dreizehnutters/NmapView/releases/"><img src="https://img.shields.io/github/downloads/dreizehnutters/nmapview/total.svg" alt="Stats"/></a>
+</p>
 
 **Stop staring at raw data. Get instant, interactive insights.**
 
