@@ -141,3 +141,11 @@ Special thanks to the foundations laid by:
 
 - [honze-net](https://github.com/honze-net) for [nmap-bootstrap-xsl](https://github.com/honze-net/nmap-bootstrap-xsl)
 - [Haxxnet](https://github.com/Haxxnet) for [nmap-bootstrap-xsl](https://github.com/Haxxnet/nmap-bootstrap-xsl)
+
+
+---
+
+### Part of the Toolkit
+* **Upstream:** `nmap`, [DivideAndScan](https://github.com/dreizehnutters/DivideAndScan), or [nex](https://github.com/dreizehnutters/nex) (`nex merge` / `nex diff` XML)
+* **This tool:** Zero-dependency, offline HTML dashboard for Nmap XML analysis and reporting.
+* **Sibling viewers & follow-up:** [vide](https://github.com/dreizehnutters/vide) (web/TLS/SSH enumeration) · [TLSView](https://github.com/dreizehnutters/TLSView) (offline `testssl.sh` HTML report)
