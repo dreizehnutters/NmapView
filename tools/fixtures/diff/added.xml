@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE nmaprun>
+<nmaprun scanner="nmap" args="nex diff --mode added" start="1732500000" startstr="Mon Nov 25 02:00:00 2024" version="7.95" xmloutputversion="1.05">
+  <scaninfo type="syn" protocol="tcp" numservices="6" services="22,23,80,443,445,8080"></scaninfo>
+  <host starttime="1732500001" endtime="1732500015">
+    <status state="up" reason="syn-ack"></status>
+    <address addr="10.10.0.10" addrtype="ipv4"></address>
+    <hostnames>
+      <hostname name="app01.corp.local" type="PTR"></hostname>
+    </hostnames>
+    <ports>
+      <port protocol="tcp" portid="8080">
+        <state state="open" reason="syn-ack"></state>
+        <service name="http-proxy" conf="10" method="probed" version="11.0.18" product="Jetty"></service>
+        <script id="nex-diff" output="[ADDED] port opened: tcp/8080 (absent -&gt; open) - http-proxy: Jetty 11.0.18">
+          <elem key="change">added</elem>
+          <elem key="before">absent</elem>
+          <elem key="after">open (http-proxy: Jetty 11.0.18)</elem>
+        </script>
+      </port>
+    </ports>
+    <hostscript>
+      <script id="nex-diff-summary" output="[HOST CHANGED] +1 opened">
+        <elem key="host_change">changed</elem>
+        <elem key="ports_added">1</elem>
+        <elem key="ports_removed">0</elem>
+        <elem key="ports_changed">0</elem>
+      </script>
+      <script id="smb2-security-mode" output="3.1.1: Message signing enabled and required"></script>
+    </hostscript>
+  </host>
+  <host starttime="1732500001" endtime="1732500015">
+    <status state="up" reason="nd-response"></status>
+    <address addr="2001:db8::50" addrtype="ipv6"></address>
+    <hostnames>
+      <hostname name="new-api.corp.local" type="PTR"></hostname>
+    </hostnames>
+    <ports>
+      <port protocol="tcp" portid="443">
+        <state state="open" reason="syn-ack"></state>
+        <service name="http" conf="10" method="probed" version="2.8" product="Caddy" tunnel="ssl"></service>
+        <script id="nex-diff" output="[ADDED] new host; port opened: tcp/443 (open) - ssl/http: Caddy 2.8">
+          <elem key="change">added</elem>
+          <elem key="scope">new-host</elem>
+          <elem key="before">absent</elem>
+          <elem key="after">open (ssl/http: Caddy 2.8)</elem>
+        </script>
+      </port>
+    </ports>
+    <hostscript>
+      <script id="nex-diff-summary" output="[HOST ADDED] new host discovered (+1 open ports)">
+        <elem key="host_change">added</elem>
+        <elem key="ports_added">1</elem>
+      </script>
+    </hostscript>
+  </host>
+  <runstats>
+    <finished time="1732500030" timestr="Mon Nov 25 02:00:30 2024" summary="Nmap done: 2 IP addresses (2 hosts up)" exit="success"></finished>
+    <hosts up="2" down="0" total="2"></hosts>
+  </runstats>
+</nmaprun>

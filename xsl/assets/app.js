@@ -353,7 +353,10 @@
     function renderAllReportSections(options = {}) {
       const { preserveState = false } = options;
       const savedSearches = preserveState ? captureTableSearchState() : {};
-      const nextOverviewHosts = reportOptions.includeDownHosts ? scanModel.hosts : scanModel.upHosts;
+      const isDiffReport = Boolean(scanModel.diff && scanModel.diff.isDiffReport);
+      const nextOverviewHosts = reportOptions.includeDownHosts
+        ? scanModel.hosts
+        : (isDiffReport ? scanModel.hosts.filter(h => h.isUp || Boolean(h.diff)) : scanModel.upHosts);
       scopeController.resetHosts(
         nextOverviewHosts.map(h => h.address).filter(Boolean),
         { preserveCustomScope: preserveState }
@@ -379,6 +382,7 @@
       scopeController.bindEvents();
       if (activeScope) {
         ui.refreshServiceDropdownFilter(currentAnalytics);
+        ui.refreshServicesDiffFilter(currentAnalytics);
         if (servicesApi) {
           servicesApi.draw();
         }

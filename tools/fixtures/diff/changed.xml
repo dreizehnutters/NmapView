@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE nmaprun>
+<nmaprun scanner="nmap" args="nex diff --mode changed" start="1732500000" startstr="Mon Nov 25 02:00:00 2024" version="7.95" xmloutputversion="1.05">
+  <scaninfo type="syn" protocol="tcp" numservices="6" services="22,23,80,443,445,8080"></scaninfo>
+  <host starttime="1732500001" endtime="1732500015">
+    <status state="up" reason="syn-ack"></status>
+    <address addr="10.10.0.10" addrtype="ipv4"></address>
+    <hostnames>
+      <hostname name="app01.corp.local" type="PTR"></hostname>
+    </hostnames>
+    <ports>
+      <port protocol="tcp" portid="22">
+        <state state="open" reason="syn-ack"></state>
+        <service name="ssh" conf="10" method="probed" version="9.6p1" product="OpenSSH">
+          <cpe>cpe:/a:openbsd:openssh:9.6p1</cpe>
+        </service>
+        <script id="nex-diff" output="[CHANGED] service: ssh: OpenSSH 8.2p1 -&gt; ssh: OpenSSH 9.6p1">
+          <elem key="change">changed</elem>
+          <elem key="before">open (ssh: OpenSSH 8.2p1)</elem>
+          <elem key="after">open (ssh: OpenSSH 9.6p1)</elem>
+        </script>
+      </port>
+      <port protocol="tcp" portid="443">
+        <state state="open" reason="syn-ack"></state>
+        <service name="http" conf="10" method="probed" version="1.26.2" product="nginx" tunnel="ssl"></service>
+        <script id="ssl-cert" output="Subject: commonName=app01.corp.local&#xA;Not valid after: 2027-01-01T00:00:00">
+          <table key="subject">
+            <elem key="commonName">app01.corp.local</elem>
+          </table>
+          <table key="issuer">
+            <elem key="commonName">Corp Root CA</elem>
+          </table>
+          <table key="validity">
+            <elem key="notBefore">2024-11-01T00:00:00</elem>
+            <elem key="notAfter">2027-01-01T00:00:00</elem>
+          </table>
+        </script>
+        <script id="nex-diff" output="[CHANGED] service: ssl/http: nginx 1.22.1 -&gt; ssl/http: nginx 1.26.2; scripts: ~ssl-cert">
+          <elem key="change">changed</elem>
+          <elem key="before">open (ssl/http: nginx 1.22.1)</elem>
+          <elem key="after">open (ssl/http: nginx 1.26.2)</elem>
+        </script>
+      </port>
+    </ports>
+    <hostscript>
+      <script id="nex-diff-summary" output="[HOST CHANGED] ~2 changed, host scripts: ~smb2-security-mode">
+        <elem key="host_change">changed</elem>
+        <elem key="ports_added">0</elem>
+        <elem key="ports_removed">0</elem>
+        <elem key="ports_changed">2</elem>
+      </script>
+      <script id="smb2-security-mode" output="3.1.1: Message signing enabled and required"></script>
+    </hostscript>
+  </host>
+  <runstats>
+    <finished time="1732500030" timestr="Mon Nov 25 02:00:30 2024" summary="Nmap done: 1 IP addresses (1 hosts up)" exit="success"></finished>
+    <hosts up="1" down="0" total="1"></hosts>
+  </runstats>
+</nmaprun>

@@ -19,6 +19,37 @@
     return el("div", { className: "col-6 col-lg" }, content);
   }
 
+  function renderSummaryDiffCard(options) {
+    const {
+      label,
+      valueId,
+      subId,
+      initialValue,
+      initialSub,
+      statusClass,
+      filterStatus,
+      title = ""
+    } = options;
+    const button = el("button", {
+      type: "button",
+      className: `summary-card summary-card-button is-clickable ${statusClass}`,
+      title: title || undefined,
+      onclick: () => ui.setServicesDiffFilter(filterStatus)
+    },
+      el("div", { className: "summary-card-label" }, label),
+      el("div", { className: "summary-card-value", id: valueId }, String(initialValue)),
+      el("div", { className: "summary-card-sub", id: subId }, initialSub || "")
+    );
+    return el("div", { className: "col-6 col-lg" }, button);
+  }
+
+  function formatDiffSubLabel(hostCount, fallbackText) {
+    if (hostCount > 0) {
+      return `${hostCount} host${hostCount === 1 ? "" : "s"}`;
+    }
+    return fallbackText;
+  }
+
   function renderSummarySection(model, analytics) {
     const container = document.getElementById("summary");
     if (!container) {
@@ -27,13 +58,23 @@
     clearEl(container);
 
     const { meta, targetLabel } = model;
+    const isDiffReport = Boolean(analytics.diff && analytics.diff.isDiffReport);
     const summaryText = `Nmap ${meta.version || "unknown"} · ${meta.startstr || "N/A"} – ${meta.finishedStr || "N/A"} (${meta.durationText})`;
-    const headingTitle = targetLabel ? `Network Scan Report · ${targetLabel}` : "Network Scan Report";
+    const baseTitle = isDiffReport ? "Diff Report" : "Network Scan Report";
+    const headingTitle = targetLabel ? `${baseTitle} · ${targetLabel}` : baseTitle;
 
     container.appendChild(
       el("div", { className: "summary-header" },
         el("div", { className: "summary-header-title-group" },
-          el("h1", { className: "summary-report-title" }, headingTitle),
+          el("div", { className: "summary-title-row" },
+            el("h1", { className: "summary-report-title" }, headingTitle),
+            isDiffReport
+              ? el("span", {
+                className: "summary-diff-mode-badge",
+                title: "Native Diff Mode detected from comparison XML"
+              }, "Diff Mode")
+              : null
+          ),
           el("span", { className: "summary-report-meta" }, summaryText)
         ),
         el("span", { className: "summary-note" },
@@ -42,6 +83,54 @@
         )
       )
     );
+
+    if (isDiffReport) {
+      const d = analytics.diff;
+      container.appendChild(
+        el("div", { className: "row g-3 mb-3 summary-diff-strip", id: "summaryDiffStrip" },
+          renderSummaryDiffCard({
+            label: "Added",
+            valueId: "summaryDiffAddedValue",
+            subId: "summaryDiffAddedSub",
+            initialValue: `+${d.portsAdded}`,
+            initialSub: formatDiffSubLabel(d.hostsAdded, "New exposure"),
+            statusClass: "is-diff-added",
+            filterStatus: "added",
+            title: "Filter Services to newly exposed ports"
+          }),
+          renderSummaryDiffCard({
+            label: "Improved",
+            valueId: "summaryDiffImprovedValue",
+            subId: "summaryDiffImprovedSub",
+            initialValue: `−${d.portsImproved}`,
+            initialSub: formatDiffSubLabel(d.hostsImproved, "Remediated"),
+            statusClass: "is-diff-improved",
+            filterStatus: "improved",
+            title: "Filter Services to remediated ports"
+          }),
+          renderSummaryDiffCard({
+            label: "Changed",
+            valueId: "summaryDiffChangedValue",
+            subId: "summaryDiffChangedSub",
+            initialValue: `~${d.portsChanged}`,
+            initialSub: formatDiffSubLabel(d.hostsChanged, "Service or banner"),
+            statusClass: "is-diff-changed",
+            filterStatus: "changed",
+            title: "Filter Services to changed services or banners"
+          }),
+          renderSummaryDiffCard({
+            label: "Total deltas",
+            valueId: "summaryDiffTotalValue",
+            subId: "summaryDiffTotalSub",
+            initialValue: String(d.totalPorts),
+            initialSub: `${d.totalHosts} host${d.totalHosts === 1 ? "" : "s"} affected`,
+            statusClass: "is-diff-total",
+            filterStatus: "",
+            title: "Show all diff entries in Services"
+          })
+        )
+      );
+    }
 
     container.appendChild(
       el("div", { className: "row g-3 mb-3" },
@@ -167,6 +256,18 @@
       downBar.setAttribute("aria-valuenow", String(Math.round(downWidth)));
       downBar.setAttribute("aria-label", downLabel);
     }
+
+    if (analytics.diff && analytics.diff.isDiffReport) {
+      const d = analytics.diff;
+      setText("summaryDiffAddedValue", `+${d.portsAdded}`);
+      setText("summaryDiffAddedSub", formatDiffSubLabel(d.hostsAdded, "New exposure"));
+      setText("summaryDiffImprovedValue", `−${d.portsImproved}`);
+      setText("summaryDiffImprovedSub", formatDiffSubLabel(d.hostsImproved, "Remediated"));
+      setText("summaryDiffChangedValue", `~${d.portsChanged}`);
+      setText("summaryDiffChangedSub", formatDiffSubLabel(d.hostsChanged, "Service or banner"));
+      setText("summaryDiffTotalValue", String(d.totalPorts));
+      setText("summaryDiffTotalSub", `${d.totalHosts} host${d.totalHosts === 1 ? "" : "s"} affected`);
+    }
   }
 
   function setHostRarityCell(cell, options) {
@@ -262,7 +363,12 @@
       };
 
     const hostScriptSearch = host.hostscripts.map(s => `${s.id} ${s.output}`).join(" ");
-    const stateSearch = `${host.state} ${hostScriptSearch}`.trim();
+    const effectiveState = host.isRemediatedHost ? "remediated" : host.state;
+    const diffSearch = host.diff
+      ? [host.diff.status, host.diff.label, host.diff.hostLabel, host.diff.summary].filter(Boolean).join(" ")
+      : "";
+    const stateSearch = `${host.state} ${effectiveState} ${diffSearch} ${hostScriptSearch}`.trim();
+    const stateExport = host.diff ? `${effectiveState} (${host.diff.label})` : effectiveState;
     const addressSearch = host.addresses.join(" ");
     const addressExport = host.addresses.join(", ") || "N/A";
     const uptimeDisplay = host.hasUptimeEstimate ? utils.formatUptime(host.uptimeSeconds) : "N/A";
@@ -282,7 +388,12 @@
       hostname: host.hostname,
       hostnames: host.hostnames.map(h => h.name).filter(Boolean),
       state: host.state,
+      effectiveState,
+      stateExport,
       isUp: host.isUp,
+      diff: host.diff || null,
+      diffStatus: host.diff ? host.diff.status : "",
+      isRemediatedHost: Boolean(host.isRemediatedHost),
       mac: host.mac || "N/A",
       vendor: host.vendor || "N/A",
       osName: host.osName || "N/A",
@@ -306,7 +417,7 @@
       ].filter(Boolean).join(" "),
       getExportValue(colIdx) {
         switch (colIdx) {
-          case 0: return record.state;
+          case 0: return record.stateExport;
           case 1: return record.mac;
           case 2: return record.vendor;
           case 3: return record.osName;
@@ -350,12 +461,18 @@
       {
         data: null,
         className: "host-compact-col host-state-col",
-        render: (rec, type) => (type === "filter" ? rec.stateSearch : (type === "display" ? "" : rec.state)),
+        render: (rec, type) => (type === "filter" ? rec.stateSearch : (type === "display" ? "" : rec.stateExport)),
         createdCell: (td, _cellData, rec) => {
           clearEl(td);
           td.dataset.search = rec.stateSearch;
-          td.dataset.export = rec.state;
-          td.appendChild(ui.renderStateBadge(rec.state, rec.isUp));
+          td.dataset.export = rec.stateExport;
+          const stateBadge = ui.renderStateBadge(rec.state, rec.isUp, { isRemediated: rec.isRemediatedHost });
+          const diffBadge = ui.renderDiffBadge(rec.diff);
+          if (diffBadge) {
+            td.appendChild(el("span", { className: "host-state-cell-content" }, stateBadge, diffBadge));
+          } else {
+            td.appendChild(stateBadge);
+          }
         }
       },
       {
@@ -415,7 +532,7 @@
           td.appendChild(
             el("span", { className: "host-address-cell-content" },
               rec.host.address
-                ? (rec.isUp ? utils.createHostLink(rec.host.address) : rec.host.address)
+                ? ((rec.isUp || Boolean(rec.diff)) ? utils.createHostLink(rec.host.address) : rec.host.address)
                 : utils.createMutedNa(),
               secondaryIpBadge,
               hostTriageControls
@@ -520,6 +637,10 @@
       tr.dataset.address = rec.address;
       tr.dataset.addresses = rec.addresses.join(",");
       tr.dataset.hostname = rec.hostname;
+      if (rec.diffStatus) {
+        tr.dataset.diffStatus = rec.diffStatus;
+        tr.classList.add(`is-diff-row-${rec.diffStatus}`);
+      }
       tr.classList.toggle("host-scope-excluded", Boolean(rec.address) && !rec.scopeIncluded);
     };
 
@@ -566,7 +687,10 @@
       return null;
     }
 
-    const hiddenDownCount = !analytics.options.includeDownHosts ? model.downHosts.length : 0;
+    const isDiffReport = Boolean(model.diff && model.diff.isDiffReport);
+    const hiddenDownCount = !analytics.options.includeDownHosts
+      ? (isDiffReport ? model.downHosts.filter(h => !h.diff).length : model.downHosts.length)
+      : 0;
 
     container.appendChild(
       el("div", { className: "host-scope-controls mb-3", id: "hostScopeControls" },
@@ -711,6 +835,12 @@
       detailSearchTerms.push(s.id, s.output);
       utils.evaluateSmbScriptFindings(s.id, s.output).forEach(f => detailSearchTerms.push(f.text));
     });
+    if (port.diff) {
+      detailSearchTerms.push(port.diff.status, port.diff.label, port.diff.summary, port.diff.before, port.diff.after);
+    }
+    if (port.isRemediatedPort) {
+      detailSearchTerms.push("remediated");
+    }
     utils.getTlsSearchTerms({
       isTls: port.service.isTls,
       tunnel: port.service.tunnel,
@@ -739,6 +869,9 @@
       hostCount,
       serviceName: port.service.displayName,
       isTls: Boolean(port.service.isTls),
+      diff: port.diff || null,
+      diffStatus: port.diff ? port.diff.status : "",
+      isRemediatedPort: Boolean(port.isRemediatedPort),
       product: port.service.product,
       version: port.service.version,
       extrainfo: port.service.extrainfo,
@@ -858,7 +991,17 @@
       {
         data: "serviceName",
         createdCell: (td, _cellData, rec) => {
-          td.textContent = rec.serviceName;
+          clearEl(td);
+          if (rec.diff) {
+            td.appendChild(
+              el("span", { className: "service-name-cell-content" },
+                el("span", null, rec.serviceName),
+                ui.renderDiffBadge(rec.diff)
+              )
+            );
+          } else {
+            td.textContent = rec.serviceName;
+          }
         }
       },
       {
@@ -930,6 +1073,10 @@
       tr.dataset.tls = rec.isTls ? "true" : "false";
       tr.dataset.cpes = rec.cpes.join("\n");
       tr.dataset.countKey = rec.countKey;
+      if (rec.diffStatus) {
+        tr.dataset.diffStatus = rec.diffStatus;
+        tr.classList.add(`is-diff-row-${rec.diffStatus}`);
+      }
     };
 
     return { data: records, columns, createdRow };
@@ -954,8 +1101,11 @@
     container.appendChild(ui.renderSectionHeading("openservices", "Services"));
 
     const includeUdpOpenFiltered = analytics.options.includeUdpOpenFiltered;
+    const isDiffReport = Boolean(model.diff && model.diff.isDiffReport);
     const candidatePorts = model.hosts.flatMap(host =>
-      host.ports.filter(p => modelApi.isPortEffectivelyOpen(p, includeUdpOpenFiltered))
+      host.ports.filter(p =>
+        modelApi.isPortEffectivelyOpen(p, includeUdpOpenFiltered) || (isDiffReport && p.isDiffPort)
+      )
     );
 
     if (candidatePorts.length === 0) {
@@ -1029,6 +1179,7 @@
         }
       });
       ui.refreshServiceDropdownFilter(analytics);
+      ui.refreshServicesDiffFilter(analytics);
       api.draw();
       api.syncStickyHeader();
       return;
@@ -1046,6 +1197,7 @@
     });
 
     ui.refreshServiceDropdownFilter(analytics);
+    ui.refreshServicesDiffFilter(analytics);
   }
 
   function refreshServiceInventoryNestedTableGrouping(tableElement) {
@@ -1195,6 +1347,10 @@
           ...hostRec.extraInfoRecords.map(r => r.value),
           ...hostRec.httpDetails.flatMap(h => [h.title, h.server, h.location, h.stack, h.poweredBy]),
           ...hostRec.scripts.flatMap(s => [s.id, ...utils.evaluateSmbScriptFindings(s.id, s.output).map(f => f.text)]),
+          ...(hostRec.diffStatuses || []).flatMap(st => {
+            const meta = utils.getDiffStatusMeta(st);
+            return meta ? [st, meta.label] : [st];
+          }),
           ...hostTlsTerms
         ].map(utils.normalizeSearchValue).filter(Boolean).forEach(term => nestedTerms.add(term));
       });
@@ -1292,6 +1448,7 @@
             el("td", null,
               el("span", { className: "host-address-cell-content" },
                 el("a", { className: "service-inventory-host-link", href: `#${utils.hostAnchorId(hostRec.address)}` }, hostRec.displayLabel),
+                ...(hostRec.diffStatuses || []).map(st => ui.renderDiffBadge(st)),
                 invTriageControls
               )
             ),
@@ -1327,6 +1484,20 @@
 
   function createInventoryServiceDetails(rec, scopeController, nextNestedId, triageManager = null) {
     const bodyDiv = el("div", { className: "service-inventory-service-body" });
+    const diffCounts = rec.serviceRecord && rec.serviceRecord.diffCounts;
+    const diffPills = [];
+    if (diffCounts) {
+      if (diffCounts.added > 0) {
+        diffPills.push(el("span", { className: "diff-badge is-diff-added is-compact", title: `${diffCounts.added} added` }, `+${diffCounts.added}`));
+      }
+      if (diffCounts.improved > 0) {
+        diffPills.push(el("span", { className: "diff-badge is-diff-improved is-compact", title: `${diffCounts.improved} improved` }, `−${diffCounts.improved}`));
+      }
+      if (diffCounts.changed > 0) {
+        diffPills.push(el("span", { className: "diff-badge is-diff-changed is-compact", title: `${diffCounts.changed} changed` }, `~${diffCounts.changed}`));
+      }
+    }
+
     const details = el("details", {
       className: "service-inventory-service-details",
       dataset: { nestedRendered: "false" }
@@ -1334,7 +1505,8 @@
       el("summary", { className: "service-inventory-service-summary" },
         el("div", { className: "service-inventory-summary-line" },
           el("span", { className: "service-inventory-service-title" }, rec.name),
-          el("span", { className: "service-inventory-service-meta" }, rec.summaryMeta)
+          el("span", { className: "service-inventory-service-meta" }, rec.summaryMeta),
+          diffPills.length > 0 ? el("span", { className: "inventory-diff-counts" }, diffPills) : null
         )
       ),
       bodyDiv
@@ -1528,7 +1700,10 @@
 
     container.appendChild(ui.renderSectionHeading("serviceinventory", "Inventory"));
 
+    const isDiffReport = Boolean(model.diff && model.diff.isDiffReport);
+    const hasDiffPorts = isDiffReport && model.hosts.some(h => h.ports.some(p => p.isDiffPort));
     const hasPorts = model.allOpenPorts.length > 0 ||
+      hasDiffPorts ||
       (analytics.options.includeUdpOpenFiltered && model.allUdpOpenFilteredPorts.length > 0);
 
     if (!hasPorts) {
@@ -1585,6 +1760,13 @@
   function buildHostDetailsBodyContent(host) {
     const bodyChildren = [];
 
+    if (host.diff) {
+      const hostDiffCallout = ui.renderDiffCallout(host.diff, { hostLevel: true });
+      if (hostDiffCallout) {
+        bodyChildren.push(hostDiffCallout);
+      }
+    }
+
     if (host.secondaryAddresses.length > 0) {
       bodyChildren.push(
         el("h4", { className: "fs-6" }, "Additional Addresses"),
@@ -1607,25 +1789,35 @@
     host.ports.forEach(port => {
       const scriptList = port.allScripts.length > 0
         ? el("ul", { className: "list-unstyled mb-0" },
-          port.allScripts.map(script =>
-            el("li", null,
+          port.allScripts.map(script => {
+            if (utils.isDiffScriptId(script.id) && port.diff) {
+              return el("li", null, ui.renderDiffCallout(port.diff));
+            }
+            return el("li", null,
               el("div", { className: "host-script-header" },
                 el("strong", null, script.id),
                 ...ui.renderScriptFindingBadges(script)
               ),
               el("pre", { className: "bg-light p-2 rounded" }, script.output)
-            )
-          )
+            );
+          })
         )
         : null;
 
+      const stateCellContent = port.diff
+        ? el("span", { className: "host-state-cell-content" },
+          port.isRemediatedPort ? ui.renderStateBadge(port.state, false, { isRemediated: true }) : port.state,
+          ui.renderDiffBadge(port.diff)
+        )
+        : port.state;
+
       portsTbody.appendChild(
-        el("tr", null,
+        el("tr", port.diff ? { className: `is-diff-row-${port.diff.status}` } : null,
           el("td", { className: "cell-mono" },
             utils.createEndpointLink(host.address, port.portid, port.service.displayName, port.service.isTls, port.portid)
           ),
           el("td", null, ui.renderProtocolBadge(port.protocol)),
-          el("td", null, port.state),
+          el("td", null, stateCellContent),
           el("td", null, port.reason),
           el("td", null, port.service.displayName),
           el("td", null, port.service.product),
@@ -1660,11 +1852,15 @@
       )
     );
 
-    if (host.hostscripts.length > 0) {
+    const regularHostScripts = host.diff
+      ? host.hostscripts.filter(script => !utils.isDiffScriptId(script.id))
+      : host.hostscripts;
+
+    if (regularHostScripts.length > 0) {
       bodyChildren.push(
         el("h4", { className: "fs-6 mt-4" }, "Host Scripts"),
         el("ul", { className: "list-unstyled mb-0 host-scripts-list" },
-          host.hostscripts.map(script =>
+          regularHostScripts.map(script =>
             el("li", null,
               el("div", { className: "host-script-header" },
                 el("strong", null, script.id),
@@ -1734,7 +1930,12 @@
 
     container.appendChild(ui.renderSectionHeading("onlinehosts", "Details"));
 
-    if (model.upHosts.length === 0) {
+    const isDiffReport = Boolean(model.diff && model.diff.isDiffReport);
+    const detailHosts = isDiffReport
+      ? model.hosts.filter(h => h.isUp || Boolean(h.diff))
+      : model.upHosts;
+
+    if (detailHosts.length === 0) {
       container.appendChild(ui.renderEmptyState("No hosts are marked as up in this scan."));
       return;
     }
@@ -1753,7 +1954,7 @@
     );
 
     const hostList = el("div", { className: "host-list", id: "onlinehosts-list" });
-    model.upHosts.forEach(host => {
+    detailHosts.forEach(host => {
       const anchorId = utils.hostAnchorId(host.address);
       const slug = anchorId.replace(/^onlinehosts-/, "");
       const triageControls = triageManager && host.address
@@ -1763,15 +1964,17 @@
           "host"
         )
         : null;
+      const hostDiffBadge = host.diff ? ui.renderDiffBadge(host.diff, { hostLevel: true }) : null;
 
       const entry = el("details", {
-        className: "host-entry",
+        className: host.diff ? `host-entry is-diff-entry-${host.diff.status}` : "host-entry",
         id: `host-entry-${slug}`,
         dataset: { address: host.address }
       },
         el("summary", { className: "host-entry-summary" },
           el("span", { className: "host-entry-anchor", id: anchorId }),
           el("span", { className: "host-entry-label" }, formatHostHeaderLabel(host)),
+          hostDiffBadge,
           triageControls
         ),
         el("div", { className: "host-entry-body", dataset: { rendered: "false" } })

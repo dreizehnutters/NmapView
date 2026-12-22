@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE nmaprun>
+<nmaprun scanner="nmap" args="nex diff --mode removed" start="1732500000" startstr="Mon Nov 25 02:00:00 2024" version="7.95" xmloutputversion="1.05">
+  <scaninfo type="syn" protocol="tcp" numservices="6" services="22,23,80,443,445,8080"></scaninfo>
+  <host starttime="1732500001" endtime="1732500015">
+    <status state="up" reason="syn-ack"></status>
+    <address addr="10.10.0.10" addrtype="ipv4"></address>
+    <hostnames>
+      <hostname name="app01.corp.local" type="PTR"></hostname>
+    </hostnames>
+    <ports>
+      <port protocol="tcp" portid="445">
+        <state state="open" reason="remediated"></state>
+        <service name="microsoft-ds" conf="10" method="probed" version="4.13" product="Samba"></service>
+        <script id="nex-diff" output="[IMPROVED] port remediated: tcp/445 (open -&gt; closed) - was microsoft-ds: Samba 4.13">
+          <elem key="change">removed</elem>
+          <elem key="before">open (microsoft-ds: Samba 4.13)</elem>
+          <elem key="after">closed</elem>
+        </script>
+      </port>
+    </ports>
+    <hostscript>
+      <script id="nex-diff-summary" output="[HOST CHANGED] -1 remediated">
+        <elem key="host_change">changed</elem>
+        <elem key="ports_added">0</elem>
+        <elem key="ports_removed">1</elem>
+        <elem key="ports_changed">0</elem>
+      </script>
+      <script id="smb2-security-mode" output="3.1.1: Message signing enabled and required"></script>
+    </hostscript>
+  </host>
+  <host starttime="1730000001" endtime="1730000015">
+    <status state="up" reason="remediated"></status>
+    <address addr="10.10.0.99" addrtype="ipv4"></address>
+    <hostnames>
+      <hostname name="legacy-telnet.corp.local" type="PTR"></hostname>
+    </hostnames>
+    <ports>
+      <port protocol="tcp" portid="23">
+        <state state="open" reason="remediated"></state>
+        <service name="telnet" conf="10" method="probed" product="Linux telnetd"></service>
+        <script id="nex-diff" output="[IMPROVED] host down/removed; port remediated: tcp/23 (was open) - telnet: Linux telnetd">
+          <elem key="change">removed</elem>
+          <elem key="scope">host-removed</elem>
+          <elem key="before">open (telnet: Linux telnetd)</elem>
+          <elem key="after">host-down</elem>
+        </script>
+      </port>
+      <port protocol="tcp" portid="80">
+        <state state="open" reason="remediated"></state>
+        <service name="http" conf="10" method="probed" version="2.4.41" product="Apache httpd"></service>
+        <script id="nex-diff" output="[IMPROVED] host down/removed; port remediated: tcp/80 (was open) - http: Apache httpd 2.4.41">
+          <elem key="change">removed</elem>
+          <elem key="scope">host-removed</elem>
+          <elem key="before">open (http: Apache httpd 2.4.41)</elem>
+          <elem key="after">host-down</elem>
+        </script>
+      </port>
+    </ports>
+    <hostscript>
+      <script id="nex-diff-summary" output="[HOST IMPROVED] host no longer active (-2 previously open ports)">
+        <elem key="host_change">removed</elem>
+        <elem key="ports_removed">2</elem>
+      </script>
+    </hostscript>
+  </host>
+  <runstats>
+    <finished time="1732500030" timestr="Mon Nov 25 02:00:30 2024" summary="Nmap done: 2 IP addresses (2 hosts up)" exit="success"></finished>
+    <hosts up="2" down="0" total="2"></hosts>
+  </runstats>
+</nmaprun>

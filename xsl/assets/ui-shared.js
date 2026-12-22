@@ -21,11 +21,67 @@
     );
   }
 
-  function renderStateBadge(state, isUp) {
+  function renderStateBadge(state, isUp, options = {}) {
+    if (options && options.isRemediated) {
+      return el("span", {
+        className: "status-badge status-badge-remediated",
+        title: "Host no longer active in retest scan"
+      }, "remediated");
+    }
     const normalized = String(state || "").trim() || (isUp ? "up" : "down");
     return el("span", {
       className: isUp ? "status-badge status-badge-up" : "status-badge status-badge-down"
     }, normalized);
+  }
+
+  function renderDiffBadge(diffOrStatus, options = {}) {
+    if (!diffOrStatus) {
+      return null;
+    }
+    const { hostLevel = false, compact = false } = options || {};
+    const isObj = typeof diffOrStatus === "object";
+    const status = isObj ? diffOrStatus.status : utils.normalizeDiffStatus(diffOrStatus);
+    const meta = utils.getDiffStatusMeta(status);
+    if (!meta) {
+      return null;
+    }
+    const text = compact
+      ? (status === "added" ? "+" : (status === "improved" ? "−" : "~"))
+      : (hostLevel ? meta.hostLabel : meta.label);
+    const title = isObj && diffOrStatus.summary
+      ? `${meta.label}: ${diffOrStatus.summary}`
+      : meta.label;
+    return el("span", {
+      className: `diff-badge ${meta.statusClass}${compact ? " is-compact" : ""}`,
+      title
+    }, text);
+  }
+
+  function renderDiffCallout(diffObj, options = {}) {
+    if (!diffObj) {
+      return null;
+    }
+    const { hostLevel = false } = options || {};
+    const hasComparison = Boolean(diffObj.before || diffObj.after);
+    return el("div", { className: `diff-callout ${diffObj.statusClass || ""}` },
+      el("div", { className: "diff-callout-header" },
+        renderDiffBadge(diffObj, { hostLevel }),
+        diffObj.summary ? el("span", { className: "diff-callout-summary" }, diffObj.summary) : null
+      ),
+      hasComparison
+        ? el("div", { className: "diff-before-after" },
+          diffObj.before
+            ? el("span", { className: "diff-val diff-val-before", title: "Baseline" }, diffObj.before)
+            : null,
+          diffObj.before && diffObj.after
+            ? el("span", { className: "diff-val-arrow", "aria-hidden": "true" }, "→")
+            : null,
+          diffObj.after
+            ? el("span", { className: "diff-val diff-val-after", title: "Current" }, diffObj.after)
+            : null
+        )
+        : null
+    );
   }
 
   function renderProtocolBadge(protocol) {
@@ -84,6 +140,13 @@
       }, finding.text));
     });
 
+    if (scriptRecord.diff) {
+      const diffBadge = renderDiffBadge(scriptRecord.diff);
+      if (diffBadge) {
+        badges.push(diffBadge);
+      }
+    }
+
     return badges;
   }
 
@@ -96,15 +159,22 @@
       hostLabel = ""
     } = options || {};
 
-    const hiddenScriptCount = scripts.length;
-    const hiddenDetailCount = extraInfoRecords.length + httpDetails.length + vulnersRecords.length + hiddenScriptCount;
+    const diffScripts = scripts.filter(s => s && s.isDiffScript && s.diff);
+    const regularScripts = scripts.filter(s => !(s && s.isDiffScript && s.diff));
+    const hiddenScriptCount = regularScripts.length;
+    const hiddenDetailCount = extraInfoRecords.length + httpDetails.length + vulnersRecords.length + scripts.length;
     if (hiddenDetailCount === 0) {
       return null;
     }
 
     const otherDetailCount = extraInfoRecords.length + httpDetails.length + vulnersRecords.length;
     let summaryText;
-    if (hiddenScriptCount > 0 && otherDetailCount > 0) {
+    if (diffScripts.length > 0 && hiddenScriptCount === 0 && otherDetailCount === 0) {
+      summaryText = "Show Diff";
+    } else if (diffScripts.length > 0) {
+      const extraCount = hiddenScriptCount + otherDetailCount;
+      summaryText = `Show Diff & Details (+${extraCount})`;
+    } else if (hiddenScriptCount > 0 && otherDetailCount > 0) {
       summaryText = `Show Details (${hiddenScriptCount} script${hiddenScriptCount === 1 ? "" : "s"}, +${otherDetailCount})`;
     } else if (hiddenScriptCount > 0) {
       summaryText = `Show Details (${hiddenScriptCount} script${hiddenScriptCount === 1 ? "" : "s"})`;
@@ -113,6 +183,15 @@
     }
 
     const bodyChildren = [];
+
+    if (diffScripts.length > 0) {
+      diffScripts.forEach(s => {
+        const callout = renderDiffCallout(s.diff);
+        if (callout) {
+          bodyChildren.push(callout);
+        }
+      });
+    }
 
     if (extraInfoRecords.length > 0) {
       bodyChildren.push(
@@ -187,8 +266,8 @@
       );
     }
 
-    if (scripts.length > 0) {
-      const scriptItems = scripts.map(scriptRecord => {
+    if (regularScripts.length > 0) {
+      const scriptItems = regularScripts.map(scriptRecord => {
         const labelText = scriptRecord.portLabel
           ? `${scriptRecord.id} (${hostLabel} | ${scriptRecord.portLabel})`
           : `${scriptRecord.id} (${hostLabel})`;
@@ -695,11 +774,10 @@
         searchInput.classList.remove("datatable-filter-active");
       }
 
-      const serviceFilter = wrapper.querySelector(".datatable-inline-filter .form-select");
-      if (serviceFilter) {
-        serviceFilter.value = "";
-        serviceFilter.classList.remove("datatable-filter-active");
-      }
+      wrapper.querySelectorAll(".datatable-inline-filter .form-select").forEach(selectEl => {
+        selectEl.value = "";
+        selectEl.classList.remove("datatable-filter-active");
+      });
 
       table.resetView();
 
@@ -842,6 +920,102 @@
     }
   }
 
+  function initializeServicesDiffFilter(table, tableElement, records) {
+    const hasDiffRows = Array.isArray(records) && records.some(rec => rec && rec.diffStatus);
+    if (!hasDiffRows || !table || !tableElement) {
+      return;
+    }
+    const wrapper = table.wrapperEl;
+    const searchContainer = table.searchContainerEl || (wrapper && wrapper.querySelector(".dt-search"));
+    if (!searchContainer) {
+      return;
+    }
+
+    const filterId = `${tableElement.id || "table-services"}-diff-filter`;
+    const select = el("select", {
+      className: "form-select form-select-sm",
+      id: filterId,
+      "aria-label": "Filter Services by diff status"
+    });
+    const container = el("div", { className: "datatable-inline-filter datatable-diff-filter" },
+      el("label", { className: "datatable-inline-filter-label", for: filterId }, "Diff"),
+      select
+    );
+    searchContainer.appendChild(container);
+
+    let activeDiffFilter = "";
+    tableElement._activeDiffFilter = "";
+
+    function populateOptions(counts, selected) {
+      clearEl(select);
+      const total = (counts.added || 0) + (counts.improved || 0) + (counts.changed || 0);
+      const defs = [
+        ["", `All deltas (${total})`],
+        ["added", `Added (${counts.added || 0})`],
+        ["improved", `Improved (${counts.improved || 0})`],
+        ["changed", `Changed (${counts.changed || 0})`]
+      ];
+      defs.forEach(([val, label]) => {
+        if (val !== "" && (counts[val] || 0) === 0 && val !== selected) {
+          return;
+        }
+        select.appendChild(el("option", { value: val }, label));
+      });
+      select.value = defs.some(([v]) => v === selected) ? selected : "";
+      return select.value;
+    }
+
+    function applyDiffFilter(status, shouldDraw = true) {
+      const normalized = utils.normalizeDiffStatus(status);
+      activeDiffFilter = normalized;
+      tableElement._activeDiffFilter = normalized;
+      select.value = normalized;
+      select.classList.toggle("datatable-filter-active", normalized !== "");
+      if (shouldDraw) {
+        table.draw();
+      }
+    }
+
+    function countFromList(list) {
+      const counts = { added: 0, improved: 0, changed: 0 };
+      (Array.isArray(list) ? list : []).forEach(item => {
+        const st = item && (item.diffStatus || (item.diff && item.diff.status));
+        if (st && counts[st] !== undefined) {
+          counts[st] += 1;
+        }
+      });
+      return counts;
+    }
+
+    populateOptions(countFromList(records), "");
+
+    select.addEventListener("change", event => applyDiffFilter(event.target.value, true));
+    tableElement._setDiffFilter = (status, shouldDraw = true) => applyDiffFilter(status, shouldDraw);
+    tableElement._resetDiffFilterState = () => applyDiffFilter("", false);
+    tableElement._refreshDiffFilter = analytics => {
+      const ports = analytics && Array.isArray(analytics.scopedOpenPorts) ? analytics.scopedOpenPorts : [];
+      const next = populateOptions(countFromList(ports), activeDiffFilter);
+      if (next !== activeDiffFilter) {
+        applyDiffFilter(next, false);
+      }
+    };
+  }
+
+  function refreshServicesDiffFilter(analytics) {
+    const tableElement = document.getElementById("table-services");
+    if (tableElement && typeof tableElement._refreshDiffFilter === "function") {
+      tableElement._refreshDiffFilter(analytics);
+    }
+  }
+
+  function setServicesDiffFilter(status) {
+    const tableElement = document.getElementById("table-services");
+    if (tableElement && typeof tableElement._setDiffFilter === "function") {
+      tableElement._setDiffFilter(status, true);
+    }
+    scrollToReportTarget("#openservices");
+  }
+
   function initializeDataTable(selector, scopeController, extraOptions = {}) {
     const tableElement = document.querySelector(selector);
     if (!tableElement || !tableEngine) {
@@ -958,6 +1132,9 @@
         if (typeof tableElement._resetServiceFilterState === "function") {
           tableElement._resetServiceFilterState();
         }
+        if (typeof tableElement._resetDiffFilterState === "function") {
+          tableElement._resetDiffFilterState();
+        }
       }
     };
 
@@ -965,7 +1142,17 @@
       tableConfig.rowFilter = (rowData, rowNode) => {
         const rawAddr = (rowData && rowData.address) || (rowNode && rowNode.dataset && rowNode.dataset.address) || "";
         const address = utils.normalizeHostAddress(rawAddr);
-        return !address || scopeController.isInScope(address);
+        if (address && !scopeController.isInScope(address)) {
+          return false;
+        }
+        const activeDiff = tableElement._activeDiffFilter || "";
+        if (activeDiff) {
+          const rowDiff = (rowData && rowData.diffStatus) || (rowNode && rowNode.dataset && rowNode.dataset.diffStatus) || "";
+          if (rowDiff !== activeDiff) {
+            return false;
+          }
+        }
+        return true;
       };
     }
 
@@ -998,6 +1185,7 @@
 
     if (selector === "#table-services") {
       initializeServiceDropdownFilter(table, tableElement, { tableLabel: "Services" });
+      initializeServicesDiffFilter(table, tableElement, extraOptions.data);
     }
 
     window.requestAnimationFrame(syncDataTableFixedHeaders);
@@ -2163,6 +2351,8 @@
     setHostBodyMaterializer,
     renderSectionHeading,
     renderStateBadge,
+    renderDiffBadge,
+    renderDiffCallout,
     renderProtocolBadge,
     renderEmptyState,
     renderScriptFindingBadges,
@@ -2182,6 +2372,8 @@
     syncDataTableFixedHeaders,
     initializeDataTable,
     refreshServiceDropdownFilter,
+    refreshServicesDiffFilter,
+    setServicesDiffFilter,
     getReportScrollTop,
     scrollToReportTarget,
     navigateToInitialHash,

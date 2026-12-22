@@ -313,7 +313,7 @@
         id: String(script.id || "").trim(),
         output: String(script.output || "").trim()
       }))
-      .filter(script => script.id && script.output && !script.output.includes("ERROR: "));
+      .filter(script => script.id && script.output && !script.output.includes("ERROR: ") && !utils.isDiffScriptId(script.id));
 
     if (eligibleHostScripts.length === 0) {
       return;
@@ -429,8 +429,15 @@
     const allScripts = rawScripts.map(script => ({
       id: String(script.id || "").trim(),
       output: String(script.output || ""),
-      cert: script.cert || null
+      cert: script.cert || null,
+      diff: script.diff || null
     })).filter(script => script.id);
+
+    const diff = utils.parsePortDiff(allScripts);
+    const isDiffPort = Boolean(diff);
+    const isRemediatedPort = Boolean(diff && diff.status === "improved") ||
+      reason === "remediated" ||
+      reason === "remediated-in-diff";
 
     const detailScripts = allScripts
       .filter(script => {
@@ -454,9 +461,12 @@
         validFrom: script.cert ? String(script.cert.validFrom || "").trim() : "",
         validTo: script.cert ? String(script.cert.validTo || "").trim() : "",
         selfSigned: script.id === "ssl-cert" && isCertSelfSigned(script.cert),
-        isHostScript: false
+        isHostScript: false,
+        isDiffScript: utils.isDiffScriptId(script.id) || Boolean(script.diff),
+        diff: utils.isDiffScriptId(script.id) || Boolean(script.diff) ? diff : null
       }))
       .sort((a, b) =>
+        (a.isDiffScript === b.isDiffScript ? 0 : (a.isDiffScript ? -1 : 1)) ||
         utils.comparePortLabels(a.portLabel, b.portLabel) ||
         utils.compareNatural(a.id, b.id) ||
         utils.compareNatural(a.output, b.output)
@@ -472,6 +482,9 @@
       state,
       isOpen: state === "open",
       isUdpOpenFiltered: protocol === "udp" && state === "open|filtered",
+      isDiffPort,
+      isRemediatedPort,
+      diff,
       reason,
       service,
       http,
@@ -578,6 +591,11 @@
   }
 
   function deriveReportTargetLabel(model) {
+    if (model && model.diff && model.diff.isDiffReport) {
+      const toolLabel = model.diff.tool || "diff";
+      const modeLabel = model.diff.mode ? ` (${model.diff.mode})` : "";
+      return `${toolLabel}${modeLabel}`;
+    }
     const args = model && model.meta ? String(model.meta.args || "").trim() : "";
     const { targets, inputListFile } = extractScanTargetsFromArgs(args);
 
@@ -851,7 +869,8 @@
       ? rawHost.hostscripts
         .map(script => ({
           id: String(script.id || "").trim(),
-          output: String(script.output || "")
+          output: String(script.output || ""),
+          diff: script.diff || null
         }))
         .filter(script => script.id)
       : [];
@@ -862,12 +881,17 @@
 
     attachHostScriptsToPorts(ports, hostscripts);
 
+    const diff = utils.parseHostDiff(hostscripts, ports);
+    const isRemediatedHost = Boolean(diff && diff.status === "improved") || (!isUp && Boolean(diff));
+
     const openPorts = ports.filter(port => port.isOpen);
     const openTcpCount = openPorts.filter(port => port.protocol === "tcp").length;
 
     return {
       state,
       isUp,
+      isRemediatedHost,
+      diff,
       address,
       addresses: allAddresses,
       secondaryAddresses,
@@ -929,8 +953,11 @@
     const allOpenPorts = hosts.flatMap(host => host.openPorts);
     const allUdpOpenFilteredPorts = hosts.flatMap(host => host.ports.filter(p => p.isUdpOpenFiltered));
 
+    const diffMeta = utils.detectRunDiffMeta(meta.args, hosts);
+
     const scanModel = {
       meta,
+      diff: diffMeta,
       hosts,
       hostsByAddress,
       upHosts,
@@ -949,7 +976,10 @@
       includeDownHosts = false
     } = options;
 
-    const overviewHosts = includeDownHosts ? model.hosts : model.upHosts;
+    const isDiffReport = Boolean(model && model.diff && model.diff.isDiffReport);
+    const overviewHosts = includeDownHosts
+      ? model.hosts
+      : (isDiffReport ? model.hosts.filter(host => host.isUp || Boolean(host.diff)) : model.upHosts);
     const useScopeFilter = selectedAddresses instanceof Set && overviewHosts.length > 0;
     const isInScope = address => !useScopeFilter || selectedAddresses.has(address);
 
@@ -959,8 +989,31 @@
       ? (scopedHosts.length - scopedUpHosts.length)
       : model.downHosts.length;
 
-    const getEffectiveOpenPorts = host => host.ports.filter(p => isPortEffectivelyOpen(p, includeUdpOpenFiltered));
+    const getEffectiveOpenPorts = host => host.ports.filter(
+      p => isPortEffectivelyOpen(p, includeUdpOpenFiltered) || (isDiffReport && p.isDiffPort)
+    );
     const scopedOpenPorts = scopedHosts.flatMap(getEffectiveOpenPorts);
+
+    let diffHostsAdded = 0;
+    let diffHostsImproved = 0;
+    let diffHostsChanged = 0;
+    let diffPortsAdded = 0;
+    let diffPortsImproved = 0;
+    let diffPortsChanged = 0;
+    if (isDiffReport) {
+      scopedHosts.forEach(host => {
+        if (!host.diff) return;
+        if (host.diff.status === "added") diffHostsAdded += 1;
+        else if (host.diff.status === "improved") diffHostsImproved += 1;
+        else if (host.diff.status === "changed") diffHostsChanged += 1;
+      });
+      scopedOpenPorts.forEach(port => {
+        if (!port.diff) return;
+        if (port.diff.status === "added") diffPortsAdded += 1;
+        else if (port.diff.status === "improved") diffPortsImproved += 1;
+        else if (port.diff.status === "changed") diffPortsChanged += 1;
+      });
+    }
 
     // 1. Open services unique host count per (displayService, portid, protocol)
     const servicePortHostSets = new Map();
@@ -1189,6 +1242,7 @@
           displayLabel: buildHostLabel(port.hostname, port.address),
           ports: new Set(),
           cpes: new Set(),
+          diffStatuses: new Set(),
           extraInfoRecords: new Map(),
           httpDetails: new Map(),
           vulners: new Map(),
@@ -1202,6 +1256,13 @@
       }
       if (port.portLabel) {
         hostRec.ports.add(port.portLabel);
+      }
+      if (port.diff && port.diff.status) {
+        hostRec.diffStatuses.add(port.diff.status);
+        if (!serviceRecord.diffCounts) {
+          serviceRecord.diffCounts = { added: 0, improved: 0, changed: 0 };
+        }
+        serviceRecord.diffCounts[port.diff.status] = (serviceRecord.diffCounts[port.diff.status] || 0) + 1;
       }
       if (port.service && Array.isArray(port.service.cpes)) {
         port.service.cpes.forEach(cpe => {
@@ -1268,6 +1329,7 @@
                 displayLabel: hostRec.displayLabel,
                 ports: Array.from(hostRec.ports).sort(utils.comparePortLabels),
                 cpes: Array.from(hostRec.cpes).sort(utils.compareNatural),
+                diffStatuses: Array.from(hostRec.diffStatuses || []),
                 extraInfoRecords: Array.from(hostRec.extraInfoRecords.values()).sort(
                   (a, b) => utils.comparePortLabels(a.portLabel, b.portLabel) || utils.compareNatural(a.value, b.value)
                 ),
@@ -1299,6 +1361,7 @@
           name: serviceRec.name,
           isTls: serviceRec.isTls,
           hostCount: serviceRec.hosts.size,
+          diffCounts: serviceRec.diffCounts || { added: 0, improved: 0, changed: 0 },
           variants
         };
       });
@@ -1315,13 +1378,28 @@
       servicePortHostCounts,
       hostRarity,
       summary: {
-        openPorts: scopedOpenPorts.length,
+        openPorts: isDiffReport
+          ? scopedOpenPorts.filter(p => isPortEffectivelyOpen(p, includeUdpOpenFiltered)).length
+          : scopedOpenPorts.length,
         uniqueServices: uniqueServiceKeys.size,
         rareServices: rareServiceKeys.size,
         entropy,
         totalHosts: scopedUpHosts.length + scopedDownCount,
         upCount: scopedUpHosts.length,
         downCount: scopedDownCount
+      },
+      diff: {
+        isDiffReport,
+        tool: (model && model.diff && model.diff.tool) || "",
+        mode: (model && model.diff && model.diff.mode) || "",
+        hostsAdded: diffHostsAdded,
+        hostsImproved: diffHostsImproved,
+        hostsChanged: diffHostsChanged,
+        portsAdded: diffPortsAdded,
+        portsImproved: diffPortsImproved,
+        portsChanged: diffPortsChanged,
+        totalHosts: diffHostsAdded + diffHostsImproved + diffHostsChanged,
+        totalPorts: diffPortsAdded + diffPortsImproved + diffPortsChanged
       },
       serviceDistribution: {
         sorted: sortedDistribution,

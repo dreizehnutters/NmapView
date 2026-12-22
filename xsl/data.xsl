@@ -231,6 +231,17 @@
               <xsl:call-template name="json-string"><xsl:with-param name="value" select="table[@key='validity']/elem[@key='notAfter']"/></xsl:call-template>
               <xsl:text>}</xsl:text>
             </xsl:if>
+            <xsl:if test="elem[@key='change']">
+              <xsl:text>,"diff":{"change":</xsl:text>
+              <xsl:call-template name="json-string"><xsl:with-param name="value" select="elem[@key='change'][1]"/></xsl:call-template>
+              <xsl:text>,"scope":</xsl:text>
+              <xsl:call-template name="json-string"><xsl:with-param name="value" select="elem[@key='scope'][1]"/></xsl:call-template>
+              <xsl:text>,"before":</xsl:text>
+              <xsl:call-template name="json-string"><xsl:with-param name="value" select="elem[@key='before'][1]"/></xsl:call-template>
+              <xsl:text>,"after":</xsl:text>
+              <xsl:call-template name="json-string"><xsl:with-param name="value" select="elem[@key='after'][1]"/></xsl:call-template>
+              <xsl:text>}</xsl:text>
+            </xsl:if>
             <xsl:text>}</xsl:text>
           </xsl:for-each>
           <xsl:text>]}</xsl:text>
@@ -242,6 +253,17 @@
           <xsl:call-template name="json-string"><xsl:with-param name="value" select="@id"/></xsl:call-template>
           <xsl:text>,"output":</xsl:text>
           <xsl:call-template name="json-string"><xsl:with-param name="value" select="@output"/></xsl:call-template>
+          <xsl:if test="elem[@key='host_change']">
+            <xsl:text>,"diff":{"hostChange":</xsl:text>
+            <xsl:call-template name="json-string"><xsl:with-param name="value" select="elem[@key='host_change'][1]"/></xsl:call-template>
+            <xsl:text>,"portsAdded":</xsl:text>
+            <xsl:call-template name="json-string"><xsl:with-param name="value" select="elem[@key='ports_added'][1]"/></xsl:call-template>
+            <xsl:text>,"portsRemoved":</xsl:text>
+            <xsl:call-template name="json-string"><xsl:with-param name="value" select="elem[@key='ports_removed'][1]"/></xsl:call-template>
+            <xsl:text>,"portsChanged":</xsl:text>
+            <xsl:call-template name="json-string"><xsl:with-param name="value" select="elem[@key='ports_changed'][1]"/></xsl:call-template>
+            <xsl:text>}</xsl:text>
+          </xsl:if>
           <xsl:text>}</xsl:text>
         </xsl:for-each>
         <xsl:text>]}</xsl:text>

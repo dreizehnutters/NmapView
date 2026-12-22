@@ -748,6 +748,191 @@
     return hasStartTls ? ["ssl", "tls", "starttls"] : ["ssl", "tls"];
   }
 
+  const DIFF_PORT_SCRIPT_ID_REGEX = /^(?:nex|das)-diff$/i;
+  const DIFF_HOST_SCRIPT_ID_REGEX = /^(?:nex|das)-diff-summary$/i;
+  const DIFF_PORT_OUTPUT_PREFIX_REGEX = /^\[(ADDED|IMPROVED|CHANGED|REMOVED)\]\s*/i;
+  const DIFF_HOST_OUTPUT_PREFIX_REGEX = /^\[HOST\s+(ADDED|IMPROVED|CHANGED|REMOVED)\]\s*/i;
+
+  function isDiffScriptId(scriptId) {
+    const id = String(scriptId || "").trim();
+    return DIFF_PORT_SCRIPT_ID_REGEX.test(id) || DIFF_HOST_SCRIPT_ID_REGEX.test(id);
+  }
+
+  function normalizeDiffStatus(rawStatus) {
+    const token = String(rawStatus || "").trim().toLowerCase();
+    if (token === "added") {
+      return "added";
+    }
+    if (token === "improved" || token === "removed" || token === "remediated") {
+      return "improved";
+    }
+    if (token === "changed" || token === "modified") {
+      return "changed";
+    }
+    return "";
+  }
+
+  function getDiffStatusMeta(status) {
+    switch (status) {
+      case "added":
+        return { status: "added", label: "ADDED", hostLabel: "HOST ADDED", statusClass: "is-diff-added" };
+      case "improved":
+        return { status: "improved", label: "IMPROVED", hostLabel: "HOST IMPROVED", statusClass: "is-diff-improved" };
+      case "changed":
+        return { status: "changed", label: "CHANGED", hostLabel: "HOST CHANGED", statusClass: "is-diff-changed" };
+      default:
+        return null;
+    }
+  }
+
+  function parsePortDiff(scripts) {
+    if (!Array.isArray(scripts) || scripts.length === 0) {
+      return null;
+    }
+
+    for (const script of scripts) {
+      if (!script) {
+        continue;
+      }
+      const id = String(script.id || "").trim();
+      const rawOutput = String(script.output || "").trim();
+      const rawDiff = script.diff && typeof script.diff === "object" ? script.diff : null;
+      const prefixMatch = rawOutput.match(DIFF_PORT_OUTPUT_PREFIX_REGEX);
+
+      if (!DIFF_PORT_SCRIPT_ID_REGEX.test(id) && !(rawDiff && rawDiff.change) && !prefixMatch) {
+        continue;
+      }
+
+      const status = normalizeDiffStatus(
+        (rawDiff && rawDiff.change) || (prefixMatch && prefixMatch[1]) || ""
+      );
+      const meta = getDiffStatusMeta(status);
+      if (!meta) {
+        continue;
+      }
+
+      const summary = prefixMatch
+        ? rawOutput.slice(prefixMatch[0].length).trim()
+        : rawOutput;
+
+      return {
+        ...meta,
+        scope: rawDiff ? String(rawDiff.scope || "").trim() : "",
+        before: rawDiff ? String(rawDiff.before || "").trim() : "",
+        after: rawDiff ? String(rawDiff.after || "").trim() : "",
+        summary,
+        rawOutput,
+        scriptId: id || "diff"
+      };
+    }
+
+    return null;
+  }
+
+  function parseHostDiff(hostscripts, ports = []) {
+    const portList = Array.isArray(ports) ? ports : [];
+    let countedAdded = 0;
+    let countedImproved = 0;
+    let countedChanged = 0;
+    portList.forEach(port => {
+      if (!port || !port.diff) {
+        return;
+      }
+      if (port.diff.status === "added") countedAdded += 1;
+      else if (port.diff.status === "improved") countedImproved += 1;
+      else if (port.diff.status === "changed") countedChanged += 1;
+    });
+
+    const list = Array.isArray(hostscripts) ? hostscripts : [];
+    for (const script of list) {
+      if (!script) {
+        continue;
+      }
+      const id = String(script.id || "").trim();
+      const rawOutput = String(script.output || "").trim();
+      const rawDiff = script.diff && typeof script.diff === "object" ? script.diff : null;
+      const prefixMatch = rawOutput.match(DIFF_HOST_OUTPUT_PREFIX_REGEX);
+
+      if (!DIFF_HOST_SCRIPT_ID_REGEX.test(id) && !(rawDiff && rawDiff.hostChange) && !prefixMatch) {
+        continue;
+      }
+
+      const status = normalizeDiffStatus(
+        (rawDiff && rawDiff.hostChange) || (prefixMatch && prefixMatch[1]) || ""
+      );
+      const meta = getDiffStatusMeta(status);
+      if (!meta) {
+        continue;
+      }
+
+      const parseCount = (val, fallback) => {
+        const s = String(val === undefined || val === null ? "" : val).trim();
+        if (s === "") return fallback;
+        const n = Number(s);
+        return Number.isFinite(n) && n >= 0 ? n : fallback;
+      };
+
+      const summary = prefixMatch
+        ? rawOutput.slice(prefixMatch[0].length).trim()
+        : rawOutput;
+
+      return {
+        ...meta,
+        portsAdded: parseCount(rawDiff && rawDiff.portsAdded, countedAdded),
+        portsImproved: parseCount(rawDiff && rawDiff.portsRemoved, countedImproved),
+        portsChanged: parseCount(rawDiff && rawDiff.portsChanged, countedChanged),
+        summary,
+        rawOutput,
+        scriptId: id || "diff-summary"
+      };
+    }
+
+    if (countedAdded + countedImproved + countedChanged > 0) {
+      let inferred = "changed";
+      if (countedAdded > 0 && countedImproved === 0 && countedChanged === 0) inferred = "added";
+      else if (countedImproved > 0 && countedAdded === 0 && countedChanged === 0) inferred = "improved";
+      const meta = getDiffStatusMeta(inferred);
+      const parts = [];
+      if (countedAdded > 0) parts.push(`+${countedAdded} opened`);
+      if (countedImproved > 0) parts.push(`-${countedImproved} remediated`);
+      if (countedChanged > 0) parts.push(`~${countedChanged} changed`);
+      return {
+        ...meta,
+        portsAdded: countedAdded,
+        portsImproved: countedImproved,
+        portsChanged: countedChanged,
+        summary: parts.join(", "),
+        rawOutput: `[${meta.hostLabel}] ${parts.join(", ")}`,
+        scriptId: "diff-summary"
+      };
+    }
+
+    return null;
+  }
+
+  function detectRunDiffMeta(rawArgs, hosts = []) {
+    const args = String(rawArgs || "").trim();
+    const argsMatch = args.match(/\b(nex|das)\s+diff\b/i);
+    const modeMatch = args.match(/(?:--mode|-m)(?:\s+|=)([a-z0-9_-]+)/i);
+    const hasDiffRecords = Array.isArray(hosts) && hosts.some(
+      host => host && (host.diff || (Array.isArray(host.ports) && host.ports.some(p => p && p.diff)))
+    );
+
+    if (!argsMatch && !hasDiffRecords) {
+      return {
+        isDiffReport: false,
+        tool: "",
+        mode: ""
+      };
+    }
+
+    return {
+      isDiffReport: true,
+      tool: argsMatch ? `${argsMatch[1].toLowerCase()} diff` : "diff",
+      mode: modeMatch ? modeMatch[1].toLowerCase() : "all"
+    };
+  }
+
   NmapView.utils = {
     compareNatural,
     comparePortLabels,
@@ -775,6 +960,12 @@
     evaluateCertificateStatus,
     evaluateSmbScriptFindings,
     getTlsSearchTerms,
+    isDiffScriptId,
+    normalizeDiffStatus,
+    getDiffStatusMeta,
+    parsePortDiff,
+    parseHostDiff,
+    detectRunDiffMeta,
     clearEl,
     el,
     createEndpointLink,

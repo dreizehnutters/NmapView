@@ -1253,3 +1253,137 @@ test("getTlsSearchTerms indexes high-recall ssl/tls/starttls search terms withou
   assert.deepEqual(terms({ serviceName: "http" }), []);
   assert.deepEqual(terms({ serviceName: "ssh", extrainfo: "protocol 2.0" }), []);
 });
+
+test("Native Diff Mode parses nex-diff and das-diff structured elems and text fallbacks", () => {
+  const { utils } = loadNmapViewCore();
+
+  assert.equal(utils.isDiffScriptId("nex-diff"), true);
+  assert.equal(utils.isDiffScriptId("nex-diff-summary"), true);
+  assert.equal(utils.isDiffScriptId("das-diff"), true);
+  assert.equal(utils.isDiffScriptId("das-diff-summary"), true);
+  assert.equal(utils.isDiffScriptId("ssl-cert"), false);
+
+  // Structured port diff (nex-diff)
+  const portChanged = utils.parsePortDiff([{
+    id: "nex-diff",
+    output: "[CHANGED] service/version changed: OpenSSH 8.2p1 -> OpenSSH 9.6p1",
+    diff: { change: "changed", before: "ssh OpenSSH 8.2p1", after: "ssh OpenSSH 9.6p1" }
+  }]);
+  assert.equal(portChanged.status, "changed");
+  assert.equal(portChanged.label, "CHANGED");
+  assert.equal(portChanged.before, "ssh OpenSSH 8.2p1");
+  assert.equal(portChanged.after, "ssh OpenSSH 9.6p1");
+  assert.equal(portChanged.summary, "service/version changed: OpenSSH 8.2p1 -> OpenSSH 9.6p1");
+
+  // Output-only fallback (das-diff without structured elems)
+  const dasImproved = utils.parsePortDiff([{
+    id: "das-diff",
+    output: "[IMPROVED] port 445/tcp closed since baseline"
+  }]);
+  assert.equal(dasImproved.status, "improved");
+  assert.equal(dasImproved.label, "IMPROVED");
+  assert.equal(dasImproved.summary, "port 445/tcp closed since baseline");
+
+  // Structured host diff summary
+  const hostDiff = utils.parseHostDiff([{
+    id: "das-diff-summary",
+    output: "[HOST IMPROVED] host no longer active",
+    diff: { hostChange: "removed", portsAdded: 0, portsRemoved: 2, portsChanged: 0 }
+  }]);
+  assert.equal(hostDiff.status, "improved");
+  assert.equal(hostDiff.hostLabel, "HOST IMPROVED");
+  assert.equal(hostDiff.portsImproved, 2);
+
+  // Run-level diff detection
+  const dasMeta = utils.detectRunDiffMeta("das diff --mode changed baseline.xml retest.xml", []);
+  assert.equal(dasMeta.isDiffReport, true);
+  assert.equal(dasMeta.tool, "das diff");
+  assert.equal(dasMeta.mode, "changed");
+
+  const normalMeta = utils.detectRunDiffMeta("nmap -sV 10.0.0.0/24", []);
+  assert.equal(normalMeta.isDiffReport, false);
+});
+
+test("xsltproc integration on nex diff fixtures enables Native Diff Mode with remediated hosts/ports and scoped deltas", () => {
+  const { model, sections } = loadNmapViewCore();
+
+  // Normal scan must NOT activate Diff Mode
+  const normalHtml = buildAndTransform(path.join(ROOT_DIR, "tools/fixtures/nmap-scan.xml"));
+  const normalModel = model.buildScanModel(extractEmbeddedJson(normalHtml));
+  const normalAnalytics = model.computeScopedAnalytics(normalModel, null);
+  assert.equal(normalModel.diff.isDiffReport, false);
+  assert.equal(normalAnalytics.diff.isDiffReport, false);
+
+  // Authentic nex diff --mode all fixture
+  const allHtml = buildAndTransform(path.join(ROOT_DIR, "tools/fixtures/diff/all.xml"));
+  const allRaw = extractEmbeddedJson(allHtml);
+  const allModel = model.buildScanModel(allRaw);
+
+  assert.equal(allModel.diff.isDiffReport, true);
+  assert.equal(allModel.diff.tool, "nex diff");
+  assert.equal(allModel.diff.mode, "all");
+  assert.equal(allModel.targetLabel, "nex diff (all)");
+
+  // Default scope (includeDownHosts: false) must still surface remediated host 10.10.0.99 & its closed ports!
+  const analytics = model.computeScopedAnalytics(allModel, null, { includeDownHosts: false });
+  assert.equal(analytics.overviewHosts.length, 3);
+  const remediatedHost = analytics.overviewHosts.find(h => h.address === "10.10.0.99");
+  assert.ok(remediatedHost, "Expected remediated down host 10.10.0.99 in overviewHosts");
+  assert.equal(remediatedHost.isRemediatedHost, true);
+  assert.equal(remediatedHost.diff.status, "improved");
+
+  // Exact Delta KPIs across all 4 hosts
+  assert.equal(analytics.diff.hostsAdded, 1);
+  assert.equal(analytics.diff.hostsImproved, 1);
+  assert.equal(analytics.diff.hostsChanged, 1);
+  assert.equal(analytics.diff.totalHosts, 3);
+  assert.equal(analytics.diff.portsAdded, 2);
+  assert.equal(analytics.diff.portsImproved, 3);
+  assert.equal(analytics.diff.portsChanged, 2);
+  assert.equal(analytics.diff.totalPorts, 7);
+
+  // Structured before/after preserved through XSLT JSON -> model
+  const webHost = allModel.hostsByAddress.get("10.10.0.10");
+  const sshPort = webHost.ports.find(p => p.portid === "22");
+  assert.equal(sshPort.diff.status, "changed");
+  assert.ok(sshPort.diff.before.includes("8.2p1"));
+  assert.ok(sshPort.diff.after.includes("9.6p1"));
+  // nex-diff-summary must not leak into port detailScripts
+  assert.ok(!sshPort.detailScripts.some(s => s.id === "nex-diff-summary"));
+
+  // Host Scope recalculates Delta KPIs dynamically
+  const scopedSingle = model.computeScopedAnalytics(allModel, new Set(["10.10.0.10"]), { includeDownHosts: false });
+  assert.equal(scopedSingle.diff.hostsAdded, 0);
+  assert.equal(scopedSingle.diff.hostsImproved, 0);
+  assert.equal(scopedSingle.diff.hostsChanged, 1);
+  assert.equal(scopedSingle.diff.portsAdded, 1);
+  assert.equal(scopedSingle.diff.portsImproved, 1);
+  assert.equal(scopedSingle.diff.portsChanged, 2);
+  assert.equal(scopedSingle.diff.totalPorts, 4);
+
+  // Row record builders expose diff badges, search terms, and Inventory diffCounts
+  const hostRec = sections.buildHostOverviewRowRecord(remediatedHost, analytics, null);
+  assert.equal(hostRec.effectiveState, "remediated");
+  assert.equal(hostRec.getExportValue(0), "remediated (IMPROVED)");
+  assert.ok(hostRec.searchText.includes("IMPROVED"));
+
+  const svcRec = sections.buildOpenServiceRowRecord(sshPort, allModel, analytics);
+  assert.equal(svcRec.diffStatus, "changed");
+  assert.ok(svcRec.detailSearch.includes("CHANGED"));
+  assert.ok(svcRec.detailSearch.includes("8.2p1"));
+
+  const sshInv = analytics.serviceInventory.find(s => s.name === "ssh");
+  assert.ok(sshInv, "Expected ssh in serviceInventory");
+  assert.equal(sshInv.diffCounts.changed, 1);
+  const invRec = sections.buildInventoryRowRecord(sshInv);
+  assert.ok(invRec.nestedSearchText.includes("CHANGED"));
+
+  // Authentic nex diff --mode removed fixture
+  const removedHtml = buildAndTransform(path.join(ROOT_DIR, "tools/fixtures/diff/removed.xml"));
+  const removedModel = model.buildScanModel(extractEmbeddedJson(removedHtml));
+  const removedAnalytics = model.computeScopedAnalytics(removedModel, null, { includeDownHosts: false });
+  assert.equal(removedModel.diff.mode, "removed");
+  assert.equal(removedAnalytics.diff.portsImproved, 3);
+  assert.equal(removedAnalytics.diff.portsAdded, 0);
+  assert.equal(removedAnalytics.diff.portsChanged, 0);
+});
